@@ -1,0 +1,92 @@
+import hashlib
+import hmac
+import logging
+import os
+import smtplib
+import ssl
+from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
+from threading import Lock
+from time import monotonic
+from urllib.parse import urlsplit
+from uuid import UUID, uuid4
+
+import jwt
+from fastapi import HTTPException
+
+logger = logging.getLogger(__name__)
+RESET_ISSUER = "aarohan-password-reset"
+RESET_MESSAGE = "If an active account uses that email, a password reset link will be sent."
+INVALID_LINK = "This reset link is invalid, expired, or already used. Request a new one."
+_sent_at: dict[str, float] = {}
+_send_lock = Lock()
+
+
+def reset_token_key(secret: str, password_hash: str) -> bytes:
+    return hmac.digest(secret.encode(), f"{RESET_ISSUER}:{password_hash}".encode(), hashlib.sha256)
+
+
+def issue_reset_token(user_id, password_hash: str, secret: str) -> str:
+    now = datetime.now(timezone.utc)
+    return jwt.encode(
+        {"sub": str(user_id), "iss": RESET_ISSUER, "exp": now + timedelta(minutes=20), "jti": uuid4().hex},
+        reset_token_key(secret, password_hash),
+        algorithm="HS256",
+    )
+
+
+def reset_subject(token: str) -> UUID:
+    try:
+        return UUID(jwt.decode(token, options={"verify_signature": False})["sub"])
+    except (jwt.InvalidTokenError, ValueError, TypeError, AttributeError, KeyError) as error:
+        raise HTTPException(status_code=400, detail=INVALID_LINK) from error
+
+
+def verify_reset_token(token: str, password_hash: str, secret: str) -> None:
+    try:
+        jwt.decode(token, reset_token_key(secret, password_hash), algorithms=["HS256"], issuer=RESET_ISSUER,
+                   options={"require": ["sub", "exp", "jti"]})
+    except jwt.InvalidTokenError as error:
+        raise HTTPException(status_code=400, detail=INVALID_LINK) from error
+
+
+def reset_origin() -> str:
+    origin = os.environ.get("PASSWORD_RESET_ORIGIN", "").strip().rstrip("/")
+    parsed = urlsplit(origin)
+    local = parsed.hostname in {"127.0.0.1", "localhost", "::1"}
+    if (
+        not os.environ.get("SMTP_HOST") or not os.environ.get("SMTP_FROM")
+        or not parsed.hostname or parsed.path or parsed.query or parsed.fragment
+        or parsed.username or parsed.password
+        or not (parsed.scheme == "https" or parsed.scheme == "http" and local)
+    ):
+        raise HTTPException(status_code=503, detail="Password reset email is unavailable. Contact your administrator.")
+    return origin
+
+
+def send_reset_mail(email: str, token: str, origin: str) -> None:
+    now = monotonic()
+    with _send_lock:
+        for address, sent in list(_sent_at.items()):
+            if now - sent >= 60:
+                del _sent_at[address]
+        if email in _sent_at or len(_sent_at) >= 200:
+            return
+        _sent_at[email] = now
+
+    try:
+        message = EmailMessage()
+        message["From"] = os.environ["SMTP_FROM"]
+        message["To"] = email
+        message["Subject"] = "Reset your Aarohan Attendance password"
+        message.set_content(
+            f"Use this link to choose a new password within 20 minutes:\n\n{origin}/#reset={token}\n\n"
+            "If you did not request a reset, you can ignore this email."
+        )
+        with smtplib.SMTP(os.environ["SMTP_HOST"], int(os.environ.get("SMTP_PORT", "587")), timeout=10) as client:
+            client.starttls(context=ssl.create_default_context())
+            if username := os.environ.get("SMTP_USERNAME"):
+                client.login(username, os.environ.get("SMTP_PASSWORD", ""))
+            client.send_message(message)
+    except (OSError, smtplib.SMTPException, ValueError):
+        logger.warning("Password reset email delivery failed.")

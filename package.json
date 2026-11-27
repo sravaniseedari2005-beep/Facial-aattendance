@@ -1,0 +1,24 @@
+{
+  "name": "aarohan-attendance",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0",
+    "deploy": "node scripts/check-deploy.mjs && npm run build && wrangler deploy"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1175.0",
+    "@neon/config": "^1.14.6",
+    "@neon/env": "^2.1.9",
+    "@neon/realtime": "^0.2.1",
+    "@vladmandic/face-api": "1.7.15",
+    "ws": "^8.23.0"
+  },
+  "devDependencies": {
+    "vite": "8.3.8",
+    "wrangler": "^4.36.0"
+  }
+}
