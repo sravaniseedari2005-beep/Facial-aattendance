@@ -547,7 +547,7 @@ def student_face_checkin(
         (participant["id"],),
     ).fetchone()
     if not template:
-        raise HTTPException(status_code=409, detail="Set up optional face matching or ask your teacher for assisted check-in.")
+        raise HTTPException(status_code=409, detail="Register your face before checking in.")
     try:
         stored_descriptor = decrypt_descriptor(
             template["ciphertext"],
@@ -724,7 +724,7 @@ def attendance_action(body: AttendanceAction, request: Request, connection: Conn
             if participant_id is None or best_distance > MATCH_THRESHOLD:
                 raise HTTPException(
                     status_code=404,
-                    detail="No matching participant found. Ask staff to confirm and use manual check-in.",
+                    detail="No matching participant found. Try scanning again in good lighting.",
                 )
 
         capture = (None, None)

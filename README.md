@@ -16,7 +16,7 @@ A dynamic attendance application for Aarohan AI Training Group, ITDA Paderu, All
 - Leave submissions require a reason and open a generated letter that can be printed or saved as a PDF. Teachers approve or decline from Requests. The latest decision appears in My leave.
 - Students can remove their own encrypted face template at any time without deleting their attendance history.
 - Face descriptors are encrypted with AES-GCM by the Python API before storage. Only the API can read encrypted templates for matching.
-- A student's face check-in can match only that student's own template. Staff-assisted check-in, attendance export, and deletion are also available. Deleting an approved student deactivates their account and removes their face template and attendance records.
+- Student self check-in requires a face match against the student's own template and saves one encrypted attendance photo. Teachers can record urgent manual check-ins after confirming the student in person. Those records appear as Staff assisted. Teachers can export and delete attendance records. Deleting an approved student deactivates their account and removes their face template and attendance records.
 - PostgreSQL-server-time check-in window: **1:30 PM through 4:00:59 PM Asia/Kolkata**, with one check-in per participant per day.
 
 Face matching is approximate, has **no liveness detection**, and is not proof of identity. Provide a non-biometric attendance alternative and do not use this as the sole attendance record.
@@ -104,7 +104,7 @@ Requirements: Node.js 20.19+ or 22.12+, Python 3.12+, PostgreSQL 15+, and `psql`
    python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
    ```
 
-   The account command prompts securely for a password (minimum 12 characters). Use it to create administrator and kiosk accounts. Students request accounts from the sign-in page; only a teacher can approve a request and activate a student account. It uses `DATABASE_ADMIN_URL`; the API process uses only the restricted `DATABASE_URL`. Run staff-account administration only from a trusted machine with owner-level database access.
+   The account command prompts securely for a password (minimum 12 characters). Use it to create administrator and kiosk accounts. Students can register directly from the Student sign-in page with their coaching ID. The account command uses `DATABASE_ADMIN_URL`; the API process uses only the restricted `DATABASE_URL`. Run staff-account administration only from a trusted machine with owner-level database access.
 
    To revoke access when an account should no longer sign in, run `python -m app.manage_users --email USER_EMAIL --disable` from a trusted machine. The API checks account status on every request.
 4. In a second terminal, set up and start the frontend:
@@ -145,6 +145,14 @@ Both sign-in screens provide **Forgot password?**. Configure these variables on 
 
 Restart the API after configuring these values. The link expires after 20 minutes and becomes invalid when the password changes. Keep SMTP credentials out of frontend variables and apply the API host's request rate limit to `POST /auth/password-reset`. The local demo uses the same settings when testing email.
 
+For local testing, keep the sender settings in the Git-ignored `.env.smtp` file. Set `PASSWORD_RESET_ORIGIN=http://127.0.0.1:5173`. For Gmail, use `smtp.gmail.com` on port `587`, set `SMTP_FROM` and `SMTP_USERNAME` to the sender's Gmail address, and use that account's Google App Password for `SMTP_PASSWORD`. Each student receives the link at their own registered address.
+
+Stop the local API and restart it from the project root with the sender settings loaded:
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn app.local_demo:app --app-dir backend --env-file .env.smtp --host 127.0.0.1 --port 8000
+```
+
 ### Neon-backed local preview
 
 The Neon configuration provisions a private `assets` bucket, a Function that serves the Aarohan logo, and a Realtime calendar stream. The Function sends only a refresh notification. The browser still loads attendance and calendar records through the authenticated FastAPI API. The app keeps a bundled logo and periodically refreshes records when the Function is unavailable.
@@ -176,6 +184,7 @@ Open `http://127.0.0.1:5174`. Students can register themselves. Provision the fi
    - `JWT_SECRET_KEY` — a random secret of at least 32 bytes.
    - `BIOMETRIC_ENCRYPTION_KEY` — the base64-encoded random 32-byte key.
    - `APP_ORIGINS` — comma-separated exact browser origins, including the deployed Cloudflare `workers.dev` origin (no paths or trailing slashes).
+   - `PASSWORD_RESET_ORIGIN` — the public HTTPS frontend origin. Set the Brevo SMTP variables on the API host as described above. For Render's free web service, use Brevo SMTP port `2525` with STARTTLS because Render blocks outbound port `587` on that plan.
 3. Set the API root directory to `backend`, its build command to `pip install -r requirements.txt`, its start command to `uvicorn app.main:app --host 0.0.0.0 --port $PORT`, and its health check path to `/health`. To provision the first teacher, run `python -m app.manage_users --email ADMIN_EMAIL --role admin` from `backend` on a trusted computer with `DATABASE_ADMIN_URL` set. Keep the owner connection URL off the hosted API. Configure provider-level rate limiting for sign-in and self-registration.
 4. Set `API_ORIGIN` in `wrangler.jsonc` to the hosted API's HTTPS origin, with no path. Set `VITE_API_BASE_URL=/api` for the build. If using the optional Neon Function, set `VITE_NEON_SERVICE_URL` and the Worker's `NEON_SERVICE_ORIGIN` to its HTTPS origin.
 5. Deploy the static UI:

@@ -37,5 +37,5 @@ def require_training_location(location) -> None:
             f"Your device reports ±{math.ceil(location.accuracy)} m accuracy. "
             f"Check-in requires accuracy of ±{accuracy_limit:g} m or better. "
             "Enable precise location and try near a window or outdoors. "
-            "If it still fails, ask your teacher for assisted check-in."
+            "If it still fails, ask your teacher for help with face check-in."
         ))

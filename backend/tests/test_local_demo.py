@@ -84,7 +84,7 @@ def test_local_demo_rejects_short_admin_password(local_client):
     assert response.json()["detail"] == "Invalid request."
 
 
-def test_local_demo_admin_can_enroll_and_delete_consenting_participant(local_client):
+def test_local_demo_admin_can_enroll_and_delete_consenting_participant(local_client, monkeypatch):
     result = local_client.post(
         "/auth/setup",
         json={"email": "admin@example.org", "password": "valid-password-123"},
@@ -106,6 +106,15 @@ def test_local_demo_admin_can_enroll_and_delete_consenting_participant(local_cli
     assert enrolled.status_code == 201
     workspace = local_client.get("/admin/workspace").json()
     assert len(workspace["participants"]) == 1
+    monkeypatch.setattr(local_demo, "ensure_attendance_window", lambda: "2026-11-23")
+    manual = local_client.post(
+        "/attendance/actions",
+        json={"action": "manual-checkin", "participantId": workspace["participants"][0]["id"]},
+    )
+    assert manual.status_code == 201
+    records = local_client.get("/admin/workspace").json()["records"]
+    assert records[0]["method"] == "manual"
+    assert not records[0]["hasCapture"]
     participant_id = workspace["participants"][0]["id"]
     database_path = app.state.database_path
     with sqlite3.connect(database_path) as connection:

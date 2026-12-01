@@ -27,12 +27,17 @@ let lastWindowEnded = null;
 let lastDayKey = null;
 let lastDataRefresh = 0;
 let refreshingWorkspace = false;
-let loginPortal = 'student';
+const requestedPortal = new URLSearchParams(location.search).get('portal');
+let loginPortal = requestedPortal === 'teacher' ? 'teacher' : 'student';
 let selectedMonth = '';
 let selectedAttendanceDate = '';
 
 async function attendanceAction(action, values = {}) {
   return api.action(action, values);
+}
+
+function portalForRole(role) {
+  return role === 'student' ? 'student' : 'teacher';
 }
 
 async function loadWorkspace() {
@@ -75,6 +80,12 @@ async function loadWorkspace() {
     return;
   }
 
+  const sessionPortal = portalForRole(currentUser.role);
+  if ((requestedPortal === 'student' || requestedPortal === 'teacher') && loginPortal !== sessionPortal) {
+    await signOut();
+    return;
+  }
+  loginPortal = sessionPortal;
   if (currentRole !== currentUser.role) activeView = currentUser.role === 'admin' ? 'Overview' : 'Attendance';
   currentRole = currentUser.role;
   try {
@@ -364,6 +375,7 @@ async function signIn(event) {
   const button = form.querySelector('button[type="submit"]');
   const values = new FormData(form);
   const email = String(values.get('email')).trim();
+  const selectedPortal = loginPortal;
   button.disabled = true;
   button.textContent = 'Signing in…';
   try {
@@ -371,10 +383,16 @@ async function signIn(event) {
       email,
       String(values.get('password')),
     );
-    loginPortal = result.user.role === 'student' ? 'student' : 'teacher';
+    if (!form.isConnected) return;
+    const accountPortal = portalForRole(result.user.role);
+    if (accountPortal !== selectedPortal) {
+      renderLogin(`This account uses the ${accountPortal === 'student' ? 'Student' : 'Teacher'} portal. Select that tab to sign in.`, false, email);
+      return;
+    }
     api.saveSession(result.accessToken);
     await loadWorkspace();
   } catch (error) {
+    if (!form.isConnected) return;
     renderLogin(error instanceof ApiError && error.status === 401
       ? 'The email or password did not match. Check whether Chrome filled an older password and try again.'
       : 'Could not complete sign-in. Please try again.', false, email);
@@ -556,8 +574,9 @@ function render() {
     <div id="modal-root"></div>`;
   bindNavigation();
   bindViewActions();
-  const dailyCapture = document.querySelector('[data-today-capture]');
-  if (dailyCapture) loadAttendanceCapture(dailyCapture, dailyCapture.dataset.todayCapture);
+  document.querySelectorAll('[data-capture-preview]').forEach(panel => {
+    loadAttendanceCapture(panel, panel.dataset.capturePreview);
+  });
   document.querySelector('#attendance-date')?.addEventListener('change', event => {
     selectedAttendanceDate = event.target.value;
     render();
@@ -666,17 +685,18 @@ function overviewView(isOpen, openCount) {
 function attendanceView(isOpen) {
   const day = selectedAttendanceDate || todayKey();
   const rows = attendeeNames(day);
-  const remaining = data.participants.filter(person => !todayRecords().some(record => record.participantId === person.id));
+  const checkedIn = new Set(todayRecords().map(record => record.participantId));
+  const remaining = data.participants.filter(person => !checkedIn.has(person.id));
   return `
     <section class="page-heading"><div><p class="eyebrow">SESSION CHECK-IN</p><h1>Attendance<span class="heading-dot">.</span></h1><p class="lede">${escapeHtml(dateText())} <span class="heading-separator">·</span> 1:30–4:00 PM IST</p></div><button class="button button-outline" data-action="export"><span>↓</span> Export CSV</button></section>
     <div class="session-banner ${isOpen ? 'session-open' : ''}"><span class="status-pip ${isOpen ? 'pip-open' : ''}"></span><div><strong>${isOpen ? 'Check-in is open' : 'Check-in is currently closed'}</strong><p>${isOpen ? 'Participants can check in through the 4:00 PM minute, India time.' : 'The 1:30–4:00 PM Asia/Kolkata window includes the full 4:00 minute (through 4:00:59 PM). The device clock is used.'}</p></div><span class="session-clock">${escapeHtml(timeText())} <small>IST</small></span></div>
     <div class="attendance-layout">
       <section class="scan-card"><div class="scan-card-head"><div><p class="eyebrow">SECURE FACE MATCHING</p><h2>Quick check-in</h2></div><span class="privacy-pill"><span class="local-dot"></span>Encrypted templates</span></div>
         <div class="camera-stage" id="camera-stage"><div class="camera-placeholder"><div class="camera-glyph">⌾</div><strong>Camera preview</strong><span>Successful face check-ins save one encrypted attendance photo.</span><button class="button button-primary button-small" data-action="camera-attendance">Enable camera</button></div></div>
-        <div class="camera-disclaimer"><span>ⓘ</span><p>Face matching is an optional convenience, not proof of identity. There is no liveness detection. Ask staff to confirm identity when needed.</p></div>
+        <div class="camera-disclaimer"><span>ⓘ</span><p>Face scanning is the standard check-in method. Face matching is approximate and has no liveness detection.</p></div>
         <div class="scan-actions"><button class="button button-primary" data-action="scan" ${!isOpen ? 'disabled' : ''}>Open camera check-in <span>↗</span></button><span class="scan-hint">Camera access starts only when you choose it.</span></div>
       </section>
-      <section class="manual-card"><div class="manual-heading"><span class="manual-icon">✓</span><div><p class="eyebrow">STAFF ASSISTED</p><h2>Manual check-in</h2></div></div><p class="manual-copy">No camera? Staff can confirm a participant and record their check-in here.</p>
+      <section class="manual-card"><div class="manual-heading"><span class="manual-icon">✓</span><div><p class="eyebrow">STAFF ASSISTED</p><h2>Urgent manual check-in</h2></div></div><p class="manual-copy">Use only when an urgent issue prevents a face scan. Confirm the student in person first.</p>
         <label class="field-label" for="manual-person">Select participant</label><select class="field-input" id="manual-person"><option value="">Choose a participant…</option>${remaining.map(person => `<option value="${escapeHtml(person.id)}">${escapeHtml(person.name)} · ${escapeHtml(person.participantCode)}</option>`).join('')}</select>
         <button class="button button-dark full-width" data-action="manual-checkin" ${!isOpen || !remaining.length ? 'disabled' : ''}>Confirm check-in <span>↗</span></button>
         ${!isOpen ? '<p class="field-help">Available only during the attendance window.</p>' : ''}
@@ -696,6 +716,9 @@ function studentAttendanceView(isOpen) {
   const dayLabel = day.label || ({ working: 'Working day', weekend: 'Weekend · no class', holiday: 'Public holiday' })[day.kind];
   const nextScheduleChange = data.calendar.find(entry => entry.day > today);
   const todayEntry = todayRecords().find(record => record.participantId === studentProfile?.id);
+  const latestCapture = data.records
+    .filter(record => record.participantId === studentProfile?.id && record.hasCapture)
+    .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))[0];
   const history = data.records.slice(0, 12);
   return `
     <section class="welcome-row student-welcome">
@@ -703,21 +726,22 @@ function studentAttendanceView(isOpen) {
     </section>
     <section class="hero-panel student-hero-panel">
       <div class="hero-copy"><div class="hero-kicker"><span class="status-pip ${canCheckIn ? 'pip-open' : ''}"></span>${escapeHtml(dayLabel)}</div><h2>${escapeHtml(dateText())}</h2>${day.kind === 'working' ? '<p>Check in at <strong>ITDA Paderu</strong> from <strong>1:30–4:00 PM IST</strong>.</p>' : '<p>No attendance is due today.</p>'}</div>
-      <div class="student-hero-photo"><img src="/phone-attendance-preview.webp" alt="A student’s face centered in the phone camera preview." width="900" height="600" decoding="async"></div>
     </section>
     <div class="session-banner ${todayEntry ? 'session-open' : ''}"><span class="status-pip ${todayEntry || canCheckIn ? 'pip-open' : ''}"></span><div><strong>${todayEntry ? 'You are marked present today' : onLeave ? 'Your leave is approved for today' : day.kind !== 'working' ? 'No class today' : !faceEnrolled ? 'Face registration required for self check-in' : canCheckIn ? 'Check-in is open' : 'Check-in is closed'}</strong><p>${todayEntry ? `Recorded at ${escapeHtml(formatTime(todayEntry.timestamp))} IST.` : onLeave ? 'You can view the decision in My leave.' : day.kind !== 'working' ? escapeHtml(dayLabel) : 'Student check-in uses your camera and precise device location.'}</p></div><span class="session-clock">${escapeHtml(timeText())} <small>IST</small></span></div>
     ${nextScheduleChange ? `<div class="session-banner"><div><strong>Upcoming ${nextScheduleChange.kind === 'holiday' ? 'public holiday' : 'working day'}</strong><p>${escapeHtml(nextScheduleChange.label)} · ${escapeHtml(dateText(new Date(`${nextScheduleChange.day}T12:00:00+05:30`)))}</p></div></div>` : ''}
     <div class="student-checkin-grid">
       <section class="scan-card student-checkin-card"><div class="scan-card-head"><h2>Face check-in</h2><span class="privacy-pill"><span class="local-dot"></span>${faceEnrolled ? 'Face profile ready' : 'Setup required'}</span></div>
         ${todayEntry ? studentCheckInSummary(todayEntry) : `<p class="student-checkin-copy">${faceEnrolled ? 'Look at the camera to check in. Your scan is matched only to your own profile.' : 'Register your face before marking attendance yourself. You can share the same capture as your profile photo.'}</p>`}
+        ${!todayEntry?.hasCapture && latestCapture ? studentCheckInSummary(latestCapture, false) : ''}
+        ${faceEnrolled && !todayEntry && !latestCapture ? '<p class="student-checkin-copy">Your attendance photo will appear here after your first successful face check-in.</p>' : ''}
         <div class="student-checkin-actions">
           ${!faceEnrolled ? '<button class="button button-primary" data-action="student-face-enroll">Set up face check-in</button>'
             : todayEntry ? '' : `<button class="button button-primary" data-action="student-camera" ${!canCheckIn ? 'disabled' : ''}>Scan face to check in</button>`}
           ${faceEnrolled ? '<button class="text-button student-remove-face" data-action="student-remove-face">Remove my face profile</button>' : ''}
         </div>
-        <div class="camera-disclaimer"><span>ⓘ</span><p>Face matching is approximate and has no liveness detection. You may decline; ask your teacher for assisted check-in instead.</p></div>
+        <div class="camera-disclaimer"><span>ⓘ</span><p>Face matching is approximate and has no liveness detection. Face scanning is the standard check-in method.</p></div>
       </section>
-      <aside class="student-help-card"><div class="manual-icon">✓</div><p class="eyebrow">NEED HELP?</p><h3>Manual check-in is available</h3><p>If you don’t want to use face matching, or your scan fails, your teacher can record attendance after confirming you in person.</p><span class="student-id-chip">${escapeHtml(studentProfile?.participantCode || '')}</span></aside>
+      <aside class="student-help-card"><div class="manual-icon">✓</div><p class="eyebrow">NEED HELP?</p><h3>Help with face scanning</h3><p>Check your camera permissions and try better lighting. If you still cannot scan and it is urgent, ask your teacher for manual check-in.</p><span class="student-id-chip">${escapeHtml(studentProfile?.participantCode || '')}</span></aside>
     </div>
     <div class="student-checkin-grid dashboard-student-tools">
       <section class="manual-card"><div class="manual-heading">${profileAvatar(studentProfile)}<h2>Profile photo</h2></div><p>Share a face photo with your teacher. It will appear next to your name on the teacher dashboard.</p><div class="request-actions"><button class="button button-primary" data-action="capture-profile-photo">Take face photo</button><button class="button button-outline" data-action="student-photo">Upload photo</button>${studentProfile?.profilePhoto ? '<button class="button button-outline" data-action="remove-photo">Remove photo</button>' : ''}</div></section>
@@ -811,12 +835,12 @@ function kioskAttendanceView(isOpen) {
     </section>`;
 }
 
-function studentCheckInSummary(record) {
+function studentCheckInSummary(record, isToday = true) {
   return `<div class="daily-checkin">
-    ${record.hasCapture ? `<div class="daily-checkin-photo attendance-capture" data-today-capture="${escapeHtml(record.id)}" role="status">Loading photo…</div>` : ''}
+    ${record.hasCapture ? `<div class="daily-checkin-photo attendance-capture" data-capture-preview="${escapeHtml(record.id)}" role="status">Loading photo…</div>` : ''}
     <div class="daily-checkin-details">
-      <strong class="daily-checkin-status">✓ Present today</strong>
-      <p>${escapeHtml(formatTime(record.timestamp))} IST · ${record.method === 'face' ? 'Face matched' : 'Staff assisted'}</p>
+      <strong class="daily-checkin-status">${isToday ? '✓ Present today' : 'Last saved check-in photo'}</strong>
+      <p>${isToday ? '' : `${escapeHtml(dateText(new Date(record.timestamp)))} · `}${escapeHtml(formatTime(record.timestamp))} IST · ${record.method === 'face' ? 'Face matched' : 'Staff assisted'}</p>
       ${record.hasCapture ? captureButton(record) : '<p>No attendance photo was saved for this check-in.</p>'}
     </div>
   </div>`;
@@ -854,7 +878,10 @@ async function loadAttendanceCapture(panel, id) {
 
 function entryRow(entry) {
   if (!entry.participant) return '';
-  return `<tr><td><div class="person-cell">${profileAvatar(entry.participant)}<span><strong>${escapeHtml(entry.participant.name)}</strong></span></div></td><td><span class="code-chip">${escapeHtml(entry.participant.participantCode)}</span></td><td><span class="check-time"><span class="check-dot"></span>${escapeHtml(formatTime(entry.timestamp))}</span></td><td><span class="method-pill">${entry.method === 'face' ? 'Face matched' : 'Staff assisted'}</span></td><td>${captureButton(entry)}</td><td><button class="icon-button danger-hover" title="Delete attendance record" aria-label="Delete attendance record" data-action="delete-record" data-id="${escapeHtml(entry.id)}">×</button></td></tr>`;
+  const capture = entry.hasCapture
+    ? `<button type="button" class="teacher-capture-button" data-action="view-attendance-capture" data-id="${escapeHtml(entry.id)}" aria-label="View attendance photo for ${escapeHtml(entry.participant.name)}"><span class="teacher-capture-preview" data-capture-preview="${escapeHtml(entry.id)}">Loading…</span></button>`
+    : 'No capture';
+  return `<tr><td><div class="person-cell">${profileAvatar(entry.participant)}<span><strong>${escapeHtml(entry.participant.name)}</strong></span></div></td><td><span class="code-chip">${escapeHtml(entry.participant.participantCode)}</span></td><td><span class="check-time"><span class="check-dot"></span>${escapeHtml(formatTime(entry.timestamp))}</span></td><td><span class="method-pill">${entry.method === 'face' ? 'Face matched' : 'Staff assisted'}</span></td><td>${capture}</td><td><button class="icon-button danger-hover" title="Delete attendance record" aria-label="Delete attendance record" data-action="delete-record" data-id="${escapeHtml(entry.id)}">×</button></td></tr>`;
 }
 
 function emptyAttendance() {
@@ -922,13 +949,13 @@ async function handleAction(action, id) {
     case 'remove-training-day': await updateStudentWorkspace(() => api.removeTrainingDay(id), 'Calendar date removed.'); break;
     case 'approve-leave': await updateStudentWorkspace(() => api.reviewLeaveRequest(id, 'approved'), 'Leave approved.'); break;
     case 'decline-leave': await updateStudentWorkspace(() => api.reviewLeaveRequest(id, 'declined'), 'Leave declined.'); break;
-    case 'manual-checkin': await manualCheckIn(); break;
     case 'delete-person': await deleteParticipant(id); break;
     case 'delete-record': await deleteRecord(id); break;
     case 'clear-all': await clearAll(); break;
     case 'approve-registration': await reviewRegistration(id, true); break;
     case 'reject-registration': await reviewRegistration(id, false); break;
     case 'refresh': await loadWorkspace(); break;
+    case 'manual-checkin': await manualCheckIn(); break;
     case 'sign-out': await signOut(); break;
     case 'export': exportCsv(); break;
   }
@@ -949,7 +976,7 @@ async function reviewRegistration(id, approve) {
 }
 
 async function deleteOwnFaceProfile() {
-  if (!studentProfile?.faceEnrolled || !window.confirm('Remove your encrypted face profile? Your attendance history will remain, and you can ask your teacher for assisted check-in.')) return;
+  if (!studentProfile?.faceEnrolled || !window.confirm('Remove your encrypted face profile? Your attendance history will remain. Register your face again before your next check-in.')) return;
   try {
     await api.deleteStudentFace();
     await loadWorkspace();
@@ -1023,7 +1050,7 @@ function openLeaveLetter(id) {
   const formatDay = day => dateText(new Date(`${day}T12:00:00+05:30`));
   const period = item.startDate === item.endDate ? formatDay(item.startDate) : `${formatDay(item.startDate)} to ${formatDay(item.endDate)}`;
   openModal(`<div class="modal-head"><h2>Leave letter</h2><button class="icon-button" data-close aria-label="Close">×</button></div>
-    <article class="leave-letter">
+    <article class="leave-letter" id="leave-letter-preview">
       <header class="letter-masthead">
         <img src="/aarohan-logo.png" width="1347" height="1167" alt="">
         <div><strong>Aarohan AI Fellowship Program</strong><span>ITDA Paderu · Alluri Sitharama Raju District</span></div>
@@ -1033,15 +1060,20 @@ function openLeaveLetter(id) {
         ${item.createdAt ? `<p class="letter-date"><span>Submitted</span>${escapeHtml(dateText(new Date(item.createdAt)))}</p>` : ''}
       </div>
       <h3>Application for ${escapeHtml(item.leaveType.toLowerCase())}</h3>
+      <div class="letter-period"><span>Requested leave</span><strong>${escapeHtml(period)}</strong></div>
       <div class="letter-body">
         <p>Dear Training Coordinator,</p>
-        <p>I am requesting leave for <strong>${escapeHtml(period)}</strong>.</p>
+        <p>I am writing to request leave for the period shown above.</p>
         ${item.note ? `<p class="letter-reason"><strong>Reason for leave</strong><br>${escapeHtml(item.note)}</p>` : ''}
         <p>Thank you for considering my request.</p>
         <p class="letter-signature">Sincerely,<br><strong>${escapeHtml(name || '')}</strong><br><span>Student ID ${escapeHtml(code || '')}</span></p>
       </div>
       <footer class="letter-decision"><span>Request status</span><strong class="leave-status leave-${escapeHtml(item.status)}">${escapeHtml(item.status)}</strong></footer>
-    </article><div class="modal-actions"><button type="button" class="button button-primary" id="print-leave-letter">Print or save as PDF</button></div>`);
+    </article><div class="modal-actions letter-actions"><button type="button" class="button button-outline" id="toggle-letter-paper" aria-controls="leave-letter-preview" aria-pressed="false">Paper view</button><button type="button" class="button button-primary" id="print-leave-letter">Print or save as PDF</button></div>`);
+  document.querySelector('#toggle-letter-paper').addEventListener('click', event => {
+    const paperView = document.querySelector('#leave-letter-preview').classList.toggle('letter-paper');
+    event.currentTarget.setAttribute('aria-pressed', String(paperView));
+  });
   document.querySelector('#print-leave-letter').addEventListener('click', () => window.print());
 }
 
@@ -1075,17 +1107,23 @@ function openStudentPhoto() {
   }, 'Profile photo saved.');
 }
 
-function profileJpeg(source, width, height, face) {
+function profileJpeg(source, width, height, face, maxSize = 160) {
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 160;
   const side = Math.min(width, height, face ? Math.max(face.width, face.height) * 1.65 : Infinity);
   const centerX = face ? face.x + face.width / 2 : width / 2;
   const centerY = face ? face.y + face.height / 2 : height / 2;
   const x = Math.max(0, Math.min(width - side, centerX - side / 2));
   const y = Math.max(0, Math.min(height - side, centerY - side / 2));
-  canvas.getContext('2d').drawImage(source, x, y, side, side, 0, 0, 160, 160);
-  const jpeg = canvas.toDataURL('image/jpeg', 0.78);
-  return jpeg.length <= 32_000 ? jpeg : canvas.toDataURL('image/jpeg', 0.5);
+  canvas.width = canvas.height = Math.max(1, Math.min(maxSize, Math.floor(side)));
+  const drawing = canvas.getContext('2d');
+  drawing.imageSmoothingQuality = 'high';
+  drawing.drawImage(source, x, y, side, side, 0, 0, canvas.width, canvas.height);
+  for (const quality of [0.88, 0.78, 0.65, 0.5]) {
+    const jpeg = canvas.toDataURL('image/jpeg', quality);
+    if (jpeg.length <= 32_000) return jpeg;
+  }
+  if (maxSize > 160) return profileJpeg(source, width, height, face);
+  throw new Error('The photo is too large to save. Try scanning again.');
 }
 
 function openEnrollment() {
@@ -1119,7 +1157,7 @@ function openAttendanceCamera() {
   }
   if (currentRole === 'student') {
     if (!studentProfile?.faceEnrolled) {
-      notify('Face check-in is not set up for your account. Ask your teacher for assisted check-in.', 'error');
+      notify('Register your face before checking in.', 'error');
       return;
     }
     openCaptureModal({ kind: 'student-attendance' });
@@ -1292,7 +1330,7 @@ async function finishCameraAction() {
       button.textContent = 'Checking location…';
       const location = await checkInLocation(context, button);
       if (cameraContext !== context) return;
-      const photo = profileJpeg(frame, frame.width, frame.height, result.detection.box);
+      const photo = profileJpeg(frame, frame.width, frame.height, result.detection.box, 320);
       await api.studentCheckIn(Array.from(result.descriptor), location, photo);
       if (cameraContext !== context) return;
       stopCamera();
@@ -1301,7 +1339,7 @@ async function finishCameraAction() {
       notify('Your attendance was recorded and synced to your teacher.');
     } else {
       if (!attendanceWindowOpen()) throw new Error('The check-in window has closed.');
-      const photo = profileJpeg(frame, frame.width, frame.height, result.detection.box);
+      const photo = profileJpeg(frame, frame.width, frame.height, result.detection.box, 320);
       await attendanceAction('face-checkin', { descriptor: Array.from(result.descriptor), capturePhoto: photo });
       stopCamera();
       document.querySelector('#modal-root').innerHTML = '';
@@ -1324,19 +1362,6 @@ function stopCamera() {
     stream = null;
   }
   cameraContext = null;
-}
-
-async function manualCheckIn() {
-  const personId = document.querySelector('#manual-person')?.value;
-  const person = data.participants.find(item => item.id === personId);
-  if (!person) { notify('Choose a participant first.', 'error'); return; }
-  try {
-    await attendanceAction('manual-checkin', { participantId: person.id });
-    await loadWorkspace();
-    notify(`${person.name} was checked in by staff.`);
-  } catch (error) {
-    notify(error.message || 'Could not save attendance.', 'error');
-  }
 }
 
 async function deleteParticipant(id) {
@@ -1371,6 +1396,20 @@ async function clearAll() {
     notify('All group attendance data was deleted.');
   } catch (error) {
     notify(error.message || 'Could not delete the group data.', 'error');
+  }
+}
+
+async function manualCheckIn() {
+  const personId = document.querySelector('#manual-person')?.value;
+  const person = data.participants.find(item => item.id === personId);
+  if (!person) { notify('Choose a participant first.', 'error'); return; }
+  if (!window.confirm(`Record an urgent manual check-in for ${person.name}? Confirm their identity in person first.`)) return;
+  try {
+    await attendanceAction('manual-checkin', { participantId: person.id });
+    await loadWorkspace();
+    notify(`${person.name} was checked in by staff.`);
+  } catch (error) {
+    notify(error.message || 'Could not save attendance.', 'error');
   }
 }
 
