@@ -643,3 +643,107 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .side-nav { flex-wrap: wrap; }
   .rail .nav-link { font-size: .75rem; }
 }
+
+.mobile-account, .mobile-label, :root:not(.can-install-app) [data-install-app] { display: none; }
+.install-app { width: 100%; margin-top: 14px; min-height: 44px; }
+.install-help {
+  width: min(calc(100% - 32px), 420px);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 24px;
+  color: var(--ink);
+}
+.install-help::backdrop { background: #22264c99; }
+.install-help p { margin: 12px 0 20px; line-height: 1.5; }
+.connection-status {
+  position: fixed;
+  z-index: 30;
+  top: calc(8px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: #fff2d9;
+  color: #744b12;
+  box-shadow: 0 3px 16px #22264c26;
+  pointer-events: none;
+}
+.side-nav .nav-label { min-width: 0; }
+
+@media (max-width: 760px) {
+  .rail {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: calc(8px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left));
+  }
+  .rail .brand-mark { min-height: 44px; align-items: center; }
+  .rail .profile-mini, .rail .desktop-label { display: none; }
+  .mobile-account, .rail .mobile-label { display: block; }
+  .mobile-account { position: relative; color: white; }
+  .mobile-account summary {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 13px;
+    border: 1px solid #7479a1;
+    border-radius: 12px;
+    cursor: pointer;
+  }
+  .mobile-account summary::-webkit-details-marker { display: none; }
+  .mobile-account-panel {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 8px);
+    display: grid;
+    width: min(260px, calc(100vw - 32px));
+    padding: 8px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: white;
+    color: var(--ink);
+    box-shadow: 0 12px 32px #22264c30;
+  }
+  .mobile-account-panel strong { padding: 10px; overflow-wrap: anywhere; }
+  .mobile-account-panel button {
+    border: 0;
+    border-radius: 8px;
+    background: #f3f5fc;
+    color: var(--ink);
+    min-height: 44px;
+    margin-top: 4px;
+    padding: 6px 10px;
+    text-align: left;
+  }
+  .rail .side-nav {
+    position: fixed;
+    inset: auto 0 0;
+    display: flex;
+    flex-wrap: nowrap;
+    padding: 6px max(6px, env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
+    border-top: 1px solid #44496d;
+    background: #22264c;
+  }
+  .rail .side-nav .nav-link {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    justify-content: center;
+    min-width: 0;
+    height: 54px;
+    gap: 3px;
+    padding: 0 2px;
+    font-size: .6875rem;
+  }
+  .rail .side-nav .nav-icon { display: block; width: auto; font-size: 21px; line-height: 1; }
+  .rail .side-nav .nav-count { position: absolute; top: 3px; left: calc(50% + 10px); }
+  .content { padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
+  .toast-region { bottom: calc(78px + env(safe-area-inset-bottom)); left: 12px; right: 12px; }
+  .auth-shell { min-height: 100dvh; padding-top: calc(16px + env(safe-area-inset-top)); padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+  .button, .login-portals button, .auth-link { min-height: 44px; }
+  .field-input, .dashboard-form .field-input { font-size: 16px; min-height: 44px; }
+}

@@ -25,6 +25,12 @@ Face matching is approximate, has **no liveness detection**, and is not proof of
 
 The browser app can remain on Cloudflare Workers Static Assets. The Python API needs a separate Python-capable host, and the database needs a **persistent PostgreSQL service**. Configure TLS, database network restrictions, encrypted backups, monitoring, and provider-level rate limiting before using real participant data. Free plans have changing quotas and may sleep or pause; they are not a production availability or cost guarantee.
 
+## Install on a phone
+
+Open the hosted attendance site over HTTPS. On Android, tap **Install app** on the sign-in screen or in **Account**. On iPhone, open the site in Safari and use **Share → Add to Home Screen**. The home-screen icon opens the student and teacher portals in an app window.
+
+Attendance, sign-in, and shared records require an internet connection. Camera and location access use the phone's browser permission prompts. A phone opening a local development server over plain HTTP can preview the layout, while installation and camera testing require HTTPS.
+
 ## Local demo (Windows)
 
 This gets the app past backend setup without a PostgreSQL installation. The local demo uses a separate SQLite API, binds only to `127.0.0.1`, and stores its database and generated keys under `%LOCALAPPDATA%\AarohanAttendance`. It is only for synthetic/test data on this computer; it does not sync to other devices and must not be used for real face enrollment.
@@ -178,13 +184,15 @@ Open `http://127.0.0.1:5174`. Students can register themselves. Provision the fi
 
 ### Hosted website and Python API
 
+For a pilot, use Cloudflare Workers for the web app and API proxy, Render Starter for FastAPI, and your existing Neon PostgreSQL database. Choose Render's Singapore region if your Neon database is also in Singapore. Render's free service is suitable for demos. It sleeps after 15 minutes without traffic and can take about a minute to wake up. [Render FastAPI hosting](https://render.com/hosting/fastapi) · [Render regions](https://render.com/docs/regions)
+
 1. Provision a Python 3.12+ API service (for example, a [Render FastAPI web service](https://render.com/docs/deploy-fastapi)). Use the existing Neon database if it is already initialized. For a fresh database, create the `aarohan_api` role and use the database owner to apply migrations 001 through 006 in order. Apply only pending migrations to an existing database.
 2. Configure these private API environment variables in the hosting provider:
    - `DATABASE_URL` — PostgreSQL connection URL for the restricted `aarohan_api` role, with TLS enabled.
    - `JWT_SECRET_KEY` — a random secret of at least 32 bytes.
    - `BIOMETRIC_ENCRYPTION_KEY` — the base64-encoded random 32-byte key.
    - `APP_ORIGINS` — comma-separated exact browser origins, including the deployed Cloudflare `workers.dev` origin (no paths or trailing slashes).
-   - `PASSWORD_RESET_ORIGIN` — the public HTTPS frontend origin. Set the Brevo SMTP variables on the API host as described above. For Render's free web service, use Brevo SMTP port `2525` with STARTTLS because Render blocks outbound port `587` on that plan.
+   - `PASSWORD_RESET_ORIGIN` — the public HTTPS frontend origin. Set the SMTP variables on the API host as described above. Use port `587` with STARTTLS on Render Starter. For a free demo using Brevo, configure port `2525` and verify password reset delivery from the deployed API. [Render SMTP restrictions](https://render.com/articles/can-i-send-email-over-smtp-from-render) · [Brevo SMTP ports](https://help.brevo.com/hc/en-us/articles/10905415650322-Which-SMTP-port-should-I-use-Port-587-465-or-2525)
 3. Set the API root directory to `backend`, its build command to `pip install -r requirements.txt`, its start command to `uvicorn app.main:app --host 0.0.0.0 --port $PORT`, and its health check path to `/health`. To provision the first teacher, run `python -m app.manage_users --email ADMIN_EMAIL --role admin` from `backend` on a trusted computer with `DATABASE_ADMIN_URL` set. Keep the owner connection URL off the hosted API. Configure provider-level rate limiting for sign-in and self-registration.
 4. Set `API_ORIGIN` in `wrangler.jsonc` to the hosted API's HTTPS origin, with no path. Set `VITE_API_BASE_URL=/api` for the build. If using the optional Neon Function, set `VITE_NEON_SERVICE_URL` and the Worker's `NEON_SERVICE_ORIGIN` to its HTTPS origin.
 5. Deploy the static UI:

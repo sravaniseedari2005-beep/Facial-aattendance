@@ -1,5 +1,6 @@
 import './styles.css';
 import { api, ApiError } from './api.js';
+import './mobile.js';
 
 const TIME_ZONE = 'Asia/Kolkata';
 const MODEL_PATH = '/models';
@@ -21,7 +22,6 @@ let modelsReady = false;
 let modelsPromise = null;
 let faceapi = null;
 let cameraContext = null;
-let matchBusy = false;
 let lastWindowOpen = null;
 let lastWindowEnded = null;
 let lastDayKey = null;
@@ -31,6 +31,7 @@ const requestedPortal = new URLSearchParams(location.search).get('portal');
 let loginPortal = requestedPortal === 'teacher' ? 'teacher' : 'student';
 let selectedMonth = '';
 let selectedAttendanceDate = '';
+const navigationIcons = { Overview: '⌂', Attendance: '◷', Participants: '♙', Requests: '✉', Calendar: '▦', 'My leave': '✉', 'Monthly record': '▦' };
 
 async function attendanceAction(action, values = {}) {
   return api.action(action, values);
@@ -203,6 +204,7 @@ function renderLogin(message = '', success = false, email = '') {
       </form>
       <p class="auth-footnote"><button class="auth-link" type="button" data-action="forgot-password">Forgot password?</button></p>
       ${loginPortal === 'student' ? '<p class="auth-footnote">New student? <button class="auth-link" type="button" data-action="student-register">Create your account</button></p>' : ''}
+      <button class="button button-secondary install-app" type="button" data-install-app>Install app</button>
     </section></div></main>`;
   document.querySelector('#login-form').addEventListener('submit', signIn);
   document.querySelector('[data-action="forgot-password"]').addEventListener('click', () => {
@@ -459,10 +461,12 @@ function checkInLocation(context, button) {
     function finish(error) {
       navigator.geolocation.clearWatch(watch);
       window.clearTimeout(timer);
+      delete context.cancelLocation;
       if (error) reject(error);
       else if (best || cameraContext !== context) resolve(best);
       else reject(new Error('Could not get a location reading. Enable device location and try again near a window or outdoors.'));
     }
+    context.cancelLocation = () => finish();
     watch = navigator.geolocation.watchPosition(({ coords: { latitude, longitude, accuracy } }) => {
       if (cameraContext !== context) return finish();
       if (!best || accuracy < best.accuracy) best = { latitude, longitude, accuracy };
@@ -543,8 +547,8 @@ function render() {
       <div class="rail-label">WORKSPACE</div>
       <nav class="side-nav" aria-label="Main navigation">
         ${navigation.map(name => `
-          <button class="nav-link ${activeView === name ? 'active' : ''}" data-view="${name}">
-            <span class="nav-icon">${name === 'Overview' ? '⌂' : name === 'Attendance' ? '◷' : name === 'Requests' ? '✉' : '♙'}</span>${name === 'Participants' ? 'Student roster' : name}
+          <button class="nav-link ${activeView === name ? 'active' : ''}" data-view="${name}" ${activeView === name ? 'aria-current="page"' : ''}>
+            <span class="nav-icon" aria-hidden="true">${navigationIcons[name]}</span><span class="nav-label desktop-label">${name === 'Participants' ? 'Student roster' : name}</span><span class="nav-label mobile-label">${name === 'Participants' ? 'Roster' : name === 'Monthly record' ? 'Records' : name === 'My leave' ? 'Leave' : name}</span>
             ${name === 'Attendance' ? `<span class="nav-count">${openCount}</span>` : ''}
             ${name === 'Requests' && requestCount ? `<span class="nav-count">${requestCount}</span>` : ''}
           </button>`).join('')}
@@ -553,6 +557,15 @@ function render() {
       <div class="rail-local-card"><span class="local-dot"></span><div><strong>Secure workspace</strong><small>Synced to your group</small></div></div>
       ${isAdmin ? `<button class="nav-link privacy-link ${activeView === 'Privacy' ? 'active' : ''}" data-view="Privacy"><span class="nav-icon">◇</span>Privacy & settings</button>` : ''}
       <div class="profile-mini"><span class="profile-avatar">${escapeHtml(initials(isStudent ? studentProfile?.name : currentUser?.email || 'A'))}</span><div><strong>${escapeHtml(isStudent ? studentProfile?.name || currentUser?.email : currentUser?.email || 'Signed in')}</strong><small>${isAdmin ? 'Teacher / administrator' : isStudent ? 'Student' : 'Kiosk'}</small></div><button class="signout-button" data-action="sign-out">Sign out</button></div>
+      <details class="mobile-account">
+        <summary>Account</summary>
+        <div class="mobile-account-panel">
+          <strong>${escapeHtml((isStudent && studentProfile?.name) || currentUser?.email || 'Signed in')}</strong>
+          ${isAdmin ? '<button type="button" data-view="Privacy">Privacy & settings</button>' : ''}
+          <button type="button" data-install-app>Install app</button>
+          <button type="button" data-action="sign-out">Sign out</button>
+        </div>
+      </details>
     </aside>
     <main class="main">
       <header class="topbar"><div class="breadcrumb">Aarohan AI Training Group <span>/</span> <b>${escapeHtml(activeView)}</b></div><div class="top-actions"><span class="top-date">${escapeHtml(dateText())}</span><span class="top-divider"></span><span class="device-chip"><span class="local-dot"></span>Live shared records</span></div></header>
@@ -924,6 +937,12 @@ function bindNavigation() {
     stopCamera();
     activeView = button.dataset.view;
     render();
+    window.scrollTo(0, 0);
+    const heading = document.querySelector('.content h1');
+    if (heading) {
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+    }
   }));
 }
 
@@ -1228,6 +1247,7 @@ async function startCamera() {
   const context = cameraContext;
   const error = document.querySelector('#camera-error');
   const startButton = document.querySelector('[data-modal-action="start"]');
+  error.textContent = '';
   startButton.disabled = true;
   startButton.textContent = 'Loading local models…';
   try {
@@ -1266,11 +1286,11 @@ async function startCamera() {
 }
 
 async function finishCameraAction() {
-  if (matchBusy) return;
-  matchBusy = true;
+  const context = cameraContext;
+  if (!context || context.processing) return;
+  context.processing = true;
   const button = document.querySelector('[data-modal-action="finish"]');
   const error = document.querySelector('#camera-error');
-  const context = cameraContext;
   const photoOnly = context.kind === 'profile-photo';
   const attendanceCapture = context.kind === 'student-attendance' || context.kind === 'attendance';
   const sharePhoto = photoOnly ? document.querySelector('#share-capture-photo')?.checked : context.sharePhoto;
@@ -1306,18 +1326,19 @@ async function finishCameraAction() {
       document.querySelector('#modal-root').innerHTML = '';
       await loadWorkspace();
       notify('Your new face photo is visible to your teacher.');
-    } else if (cameraContext.kind === 'enroll') {
-      const { name, participantCode } = cameraContext;
+    } else if (context.kind === 'enroll') {
+      const { name, participantCode } = context;
       await attendanceAction('enroll', {
         name, participantCode, descriptor: Array.from(result.descriptor),
         consented: true, consentVersion: CONSENT_VERSION,
       });
+      if (cameraContext !== context) return;
       stopCamera();
       document.querySelector('#modal-root').innerHTML = '';
       activeView = 'Participants';
       await loadWorkspace();
       notify(`${name} was enrolled in the secure group roster.`);
-    } else if (cameraContext.kind === 'student-enroll') {
+    } else if (context.kind === 'student-enroll') {
       const imageData = sharePhoto ? profileJpeg(frame, frame.width, frame.height, result.detection.box) : undefined;
       await api.enrollStudentFace(Array.from(result.descriptor), CONSENT_VERSION, imageData);
       if (cameraContext !== context) return;
@@ -1325,7 +1346,7 @@ async function finishCameraAction() {
       document.querySelector('#modal-root').innerHTML = '';
       await loadWorkspace();
       notify(sharePhoto ? 'Done. Your face is registered and your profile photo was shared.' : 'Done. Your face is registered for attendance.');
-    } else if (cameraContext.kind === 'student-attendance') {
+    } else if (context.kind === 'student-attendance') {
       if (!attendanceWindowOpen()) throw new Error('The check-in window has closed.');
       button.textContent = 'Checking location…';
       const location = await checkInLocation(context, button);
@@ -1341,6 +1362,7 @@ async function finishCameraAction() {
       if (!attendanceWindowOpen()) throw new Error('The check-in window has closed.');
       const photo = profileJpeg(frame, frame.width, frame.height, result.detection.box, 320);
       await attendanceAction('face-checkin', { descriptor: Array.from(result.descriptor), capturePhoto: photo });
+      if (cameraContext !== context) return;
       stopCamera();
       document.querySelector('#modal-root').innerHTML = '';
       if (currentRole === 'admin') await loadWorkspace();
@@ -1348,20 +1370,23 @@ async function finishCameraAction() {
       notify('Attendance was securely recorded.');
     }
   } catch (reason) {
+    if (cameraContext !== context) return;
     error.textContent = reason?.message || 'Could not process this frame. Please try again.';
     button.disabled = false;
     button.textContent = photoOnly ? 'Save and share photo' : ['enroll', 'student-enroll'].includes(context.kind) ? 'Try capture again' : 'Try scan again';
   } finally {
-    matchBusy = false;
+    context.processing = false;
   }
 }
 
 function stopCamera() {
+  const context = cameraContext;
+  cameraContext = null;
+  context?.cancelLocation?.();
   if (stream) {
     stream.getTracks().forEach(track => track.stop());
     stream = null;
   }
-  cameraContext = null;
 }
 
 async function deleteParticipant(id) {
@@ -1443,7 +1468,13 @@ if (neonService) {
   };
   logo.src = `${neonService}/logo.png`;
 }
-window.addEventListener('pagehide', stopCalendarEvents);
+window.addEventListener('pagehide', () => {
+  stopCalendarEvents();
+  if (cameraContext) {
+    stopCamera();
+    document.querySelector('#modal-root')?.replaceChildren();
+  }
+});
 window.addEventListener('pageshow', () => {
   if (['admin', 'student'].includes(currentRole)) startCalendarEvents();
 });
