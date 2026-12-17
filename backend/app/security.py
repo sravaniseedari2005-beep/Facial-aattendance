@@ -45,7 +45,7 @@ def required_settings() -> dict[str, Any]:
     encryption_key_text = os.environ.get("BIOMETRIC_ENCRYPTION_KEY", "")
     origins = tuple(
         origin.strip().rstrip("/")
-        for origin in os.environ.get("APP_ORIGINS", "").split(",")
+        for origin in [*os.environ.get("APP_ORIGINS", "").split(","), os.getenv("RENDER_EXTERNAL_URL", "")]
         if origin.strip()
     )
     if not database_url:

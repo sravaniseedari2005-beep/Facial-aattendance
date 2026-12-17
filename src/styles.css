@@ -522,18 +522,12 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   gap: clamp(16px, 4vw, 36px);
   padding: clamp(18px, 3vw, 34px);
   border-radius: 16px;
-  background: linear-gradient(115deg, #22264c, #483780);
+  min-height: clamp(270px, 27vw, 380px);
+  background:
+    linear-gradient(90deg, #22264c 0%, #352d66 36%, #352d66df 48%, #352d6600 69%),
+    url('/teacher-reviewing-attendance.webp') right 16% / max(63%, 480px) auto no-repeat #352d66;
   color: #fff;
   box-shadow: 0 12px 28px #22264c24;
-}
-.teacher-welcome-photo {
-  display: block;
-  width: 100%;
-  height: auto;
-  aspect-ratio: 3 / 2;
-  object-fit: cover;
-  border: 1px solid #cfc4fa55;
-  border-radius: 12px;
 }
 .teacher-welcome h1 { color: #fff; }
 .teacher-welcome h1 span { display: inline-block; margin-inline-start: .15em; font-size: .82em; }
@@ -544,8 +538,14 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .teacher-welcome .teacher-welcome-action:hover { background: #ede7ff; }
 .teacher-welcome .teacher-welcome-action:focus-visible { outline-color: #e4ddff; }
 @media (max-width: 760px) {
-  .teacher-welcome { display: grid; grid-template-columns: 1fr; }
-  .teacher-welcome-photo { max-height: 220px; object-position: 50% 44%; }
+  .teacher-welcome {
+    grid-template-columns: 1fr;
+    padding-bottom: clamp(190px, 48vw, 300px);
+    background-image: linear-gradient(180deg, #22264c, #352d66 44%, transparent 65%),
+      url('/teacher-reviewing-attendance.webp');
+    background-position: center, center bottom;
+    background-size: cover, 100% auto;
+  }
 }
 .teacher-metrics .dashboard-metric { min-height: 132px; padding: 17px 18px; background: linear-gradient(180deg, color-mix(in srgb, var(--metric) 7%, white), white); }
 .teacher-metrics .dashboard-metric:hover { box-shadow: 0 5px 14px #22264c15; }

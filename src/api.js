@@ -1,5 +1,7 @@
 const isLocalPresentation = import.meta.env.DEV && /^\/demo\/?$/.test(window.location.pathname);
-const API_BASE_URL = isLocalPresentation ? '/demo-api' : (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+const configuredApiBaseUrl = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+const API_BASE_URL = isLocalPresentation ? '/demo-api' : configuredApiBaseUrl;
+const API_CONFIGURED = Boolean(API_BASE_URL) || import.meta.env.PROD;
 const TOKEN_KEY = isLocalPresentation ? 'aarohan_demo_access_token' : 'aarohan_access_token';
 
 export class ApiError extends Error {
@@ -11,7 +13,7 @@ export class ApiError extends Error {
 }
 
 async function request(path, { method = 'GET', body } = {}) {
-  if (!API_BASE_URL) throw new Error('Backend configuration is missing.');
+  if (!API_CONFIGURED) throw new Error('Backend configuration is missing.');
   const headers = {};
   const token = sessionStorage.getItem(TOKEN_KEY);
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -41,7 +43,7 @@ async function request(path, { method = 'GET', body } = {}) {
 }
 
 export const api = {
-  isConfigured: () => Boolean(API_BASE_URL),
+  isConfigured: () => API_CONFIGURED,
   signIn: (email, password) => request('/auth/login', {
     method: 'POST',
     body: { email, password },

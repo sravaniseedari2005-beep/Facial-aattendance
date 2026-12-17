@@ -51,7 +51,7 @@ def verify_reset_token(token: str, password_hash: str, secret: str) -> None:
 
 
 def reset_origin() -> str:
-    origin = os.environ.get("PASSWORD_RESET_ORIGIN", "").strip().rstrip("/")
+    origin = (os.getenv("PASSWORD_RESET_ORIGIN") or os.getenv("RENDER_EXTERNAL_URL", "")).strip().rstrip("/")
     parsed = urlsplit(origin)
     local = parsed.hostname in {"127.0.0.1", "localhost", "::1"}
     if (

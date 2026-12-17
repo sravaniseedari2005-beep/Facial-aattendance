@@ -126,7 +126,7 @@ Requirements: Node.js 20.19+ or 22.12+, Python 3.12+, PostgreSQL 15+, and `psql`
 
 ## Deployment
 
-The public site uses one HTTPS address. The Cloudflare Worker serves the frontend and forwards `/api/*` requests to the hosted FastAPI service. The same `/api` paths work locally through Vite.
+The app can run entirely on one Render Web Service: FastAPI serves both the frontend and API, and Neon provides PostgreSQL. No Cloudflare Worker or separate static site is required.
 
 ### Open the presentation on this computer
 
@@ -180,29 +180,29 @@ $env:VITE_API_BASE_URL = 'http://127.0.0.1:8001'
 npm.cmd run dev -- --host 127.0.0.1 --port 5174 --strictPort
 ```
 
-Open `http://127.0.0.1:5174`. Students can register themselves. Provision the first teacher using the account command below before testing the teacher workspace. To publish the full app, host FastAPI on a Python-capable service and replace the local API origin with its HTTPS origin.
+Open `http://127.0.0.1:5174`. Students can register themselves. Provision the first teacher using the account command below before testing the teacher workspace. The Render Docker deployment below serves both the frontend and API on one origin.
 
 ### Hosted website and Python API
 
-For a pilot, use Cloudflare Workers for the web app and API proxy, Render Starter for FastAPI, and your existing Neon PostgreSQL database. Choose Render's Singapore region if your Neon database is also in Singapore. Render's free service is suitable for demos. It sleeps after 15 minutes without traffic and can take about a minute to wake up. [Render FastAPI hosting](https://render.com/hosting/fastapi) · [Render regions](https://render.com/docs/regions)
+Create a single Render **Web Service** from the repository:
 
-1. Provision a Python 3.12+ API service (for example, a [Render FastAPI web service](https://render.com/docs/deploy-fastapi)). Use the existing Neon database if it is already initialized. For a fresh database, create the `aarohan_api` role and use the database owner to apply migrations 001 through 006 in order. Apply only pending migrations to an existing database.
-2. Configure these private API environment variables in the hosting provider:
+| Setting | Value |
+| --- | --- |
+| Runtime | Docker |
+| Root directory | Repository root |
+| Dockerfile path | `./Dockerfile` |
+| Health check path | `/health` |
+
+The Dockerfile builds the Vite frontend and installs the FastAPI service into one container. The frontend uses same-origin API requests automatically in production; leave `VITE_API_BASE_URL` unset. Set these environment variables on the Render service:
+
+1. Configure the private API environment:
    - `DATABASE_URL` — PostgreSQL connection URL for the restricted `aarohan_api` role, with TLS enabled.
    - `JWT_SECRET_KEY` — a random secret of at least 32 bytes.
    - `BIOMETRIC_ENCRYPTION_KEY` — the base64-encoded random 32-byte key.
-   - `APP_ORIGINS` — comma-separated exact browser origins, including the deployed Cloudflare `workers.dev` origin (no paths or trailing slashes).
-   - `PASSWORD_RESET_ORIGIN` — the public HTTPS frontend origin. Set the SMTP variables on the API host as described above. Use port `587` with STARTTLS on Render Starter. For a free demo using Brevo, configure port `2525` and verify password reset delivery from the deployed API. [Render SMTP restrictions](https://render.com/articles/can-i-send-email-over-smtp-from-render) · [Brevo SMTP ports](https://help.brevo.com/hc/en-us/articles/10905415650322-Which-SMTP-port-should-I-use-Port-587-465-or-2525)
-3. Set the API root directory to `backend`, its build command to `pip install -r requirements.txt`, its start command to `uvicorn app.main:app --host 0.0.0.0 --port $PORT`, and its health check path to `/health`. To provision the first teacher, run `python -m app.manage_users --email ADMIN_EMAIL --role admin` from `backend` on a trusted computer with `DATABASE_ADMIN_URL` set. Keep the owner connection URL off the hosted API. Configure provider-level rate limiting for sign-in and self-registration.
-4. Set `API_ORIGIN` in `wrangler.jsonc` to the hosted API's HTTPS origin, with no path. Set `VITE_API_BASE_URL=/api` for the build. If using the optional Neon Function, set `VITE_NEON_SERVICE_URL` and the Worker's `NEON_SERVICE_ORIGIN` to its HTTPS origin.
-5. Deploy the static UI:
+   - `APP_ORIGINS` — the exact Render website origin, e.g. `https://YOUR-SERVICE.onrender.com`, with no path or trailing slash. If you add a custom domain, include both origins separated by a comma.
+2. Set `PASSWORD_RESET_ORIGIN` to the same public HTTPS origin. Password reset email is optional; it requires `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `SMTP_USERNAME`, and `SMTP_PASSWORD`. For Brevo on Render Free, use port `2525`; SMTP is not required for sign-in or attendance.
 
-   ```powershell
-   npx wrangler login
-   npm.cmd run deploy
-   ```
-
-   The deploy command checks that you configured a hosted API origin and a same-origin frontend build. Confirm the Cloudflare origin is listed in the API's `APP_ORIGINS`. Check that the public site's `/api/health` returns HTTP 200. If it reports incomplete database migrations, apply the missing migration before testing. Test both sign-in screens, student self-registration, face enrollment, student check-in at the coaching centre, opening the saved daily capture as student and teacher, leave review, and calendar dates with test data before real use.
+Choose a Python 3.12+ environment when running the account-management command. To provision the first teacher, run `python -m app.manage_users --email ADMIN_EMAIL --role admin` from `backend` on a trusted computer with `DATABASE_ADMIN_URL` set. Keep the owner connection URL off Render. Apply any pending migrations before launching. Use Render's `/health` check and open the service's `https://...onrender.com` address to verify the app. Test sign-in, student registration, and the workflows using synthetic data before real participant data. Render's free plan may sleep when idle; see [Render FastAPI hosting](https://render.com/hosting/fastapi) for current deployment details.
 
 Local SQLite accounts, face enrollments, and attendance do not automatically appear on the hosted site. Keep the local databases and their encryption keys, and handle any transfer as a separate, verified migration.
 

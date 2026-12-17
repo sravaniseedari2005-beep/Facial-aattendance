@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: aarohan-attendance
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET_KEY
+        sync: false
+      - key: BIOMETRIC_ENCRYPTION_KEY
+        sync: false

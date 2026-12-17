@@ -682,8 +682,6 @@ function overviewView(isOpen, openCount) {
         <p class="teacher-checkin-status"><strong>${isOpen ? 'Check-in open' : 'Check-in closed'}</strong><span>1:30–4:00 PM IST</span></p>
         <button class="button teacher-welcome-action" data-view="Attendance">Take attendance</button>
       </div>
-      <img class="teacher-welcome-photo" src="/teacher-reviewing-attendance.webp" width="1020" height="680"
-        alt="A teacher reviewing student attendance at a classroom desk." decoding="async">
     </section>
     <section class="dashboard-metrics teacher-metrics" aria-label="Daily overview">
       ${metrics.map(([label, count, detail, view, tone]) => `<button class="dashboard-metric metric-${tone}" data-view="${view}"><span>${label}</span><strong>${count}</strong><small>${detail}</small></button>`).join('')}
