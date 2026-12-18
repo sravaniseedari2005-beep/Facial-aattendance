@@ -148,6 +148,7 @@ Both sign-in screens provide **Forgot password?**. Configure these variables on 
 - `SMTP_HOST` and `SMTP_PORT` identify a mail relay that supports STARTTLS. The port defaults to `587`.
 - `SMTP_FROM` is the sender address authorized by the mail relay.
 - `SMTP_USERNAME` and `SMTP_PASSWORD` are private credentials if the relay requires authentication.
+- `BREVO_API_KEY` enables Brevo's HTTPS email API. Set it with the verified sender address in `SMTP_FROM` on the backend. When this key is set, password reset messages use HTTPS instead of SMTP. This option works around SMTP connection timeouts on the hosting network.
 
 Restart the API after configuring these values. The link expires after 20 minutes and becomes invalid when the password changes. Keep SMTP credentials out of frontend variables and apply the API host's request rate limit to `POST /auth/password-reset`. The local demo uses the same settings when testing email.
 
