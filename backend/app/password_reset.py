@@ -74,6 +74,7 @@ def send_reset_mail(email: str, token: str, origin: str) -> None:
             return
         _sent_at[email] = now
 
+    stage = "message setup"
     try:
         message = EmailMessage()
         message["From"] = os.environ["SMTP_FROM"]
@@ -83,10 +84,20 @@ def send_reset_mail(email: str, token: str, origin: str) -> None:
             f"Use this link to choose a new password within 20 minutes:\n\n{origin}/#reset={token}\n\n"
             "If you did not request a reset, you can ignore this email."
         )
+        stage = "connection"
         with smtplib.SMTP(os.environ["SMTP_HOST"], int(os.environ.get("SMTP_PORT", "587")), timeout=10) as client:
+            stage = "STARTTLS"
             client.starttls(context=ssl.create_default_context())
             if username := os.environ.get("SMTP_USERNAME"):
+                stage = "authentication"
                 client.login(username, os.environ.get("SMTP_PASSWORD", ""))
+            stage = "message submission"
             client.send_message(message)
-    except (OSError, smtplib.SMTPException, ValueError):
-        logger.warning("Password reset email delivery failed.")
+            stage = "connection close"
+    except smtplib.SMTPResponseException as error:
+        logger.warning("Password reset email failed during %s (SMTP %s).", stage, error.smtp_code)
+    except smtplib.SMTPRecipientsRefused as error:
+        codes = sorted({code for code, _ in error.recipients.values()})
+        logger.warning("Password reset recipient refused (SMTP codes %s).", codes)
+    except (OSError, ValueError) as error:
+        logger.warning("Password reset email failed during %s (%s).", stage, type(error).__name__)
